@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<title>Barcode Shelf</title>
+<meta name="claude:search" content="A barcode saver for phones. Scan a product barcode from a camera photo, add a picture and description, and search saved items. Simple shelf-label style list.">
+<style>
+:root{--bg:#f3f5f4;--card:#fff;--ink:#14201c;--line:#c9d2ce;--tag:#ffd83d;--go:#0d6b4f;--gotext:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101714;--card:#1b2621;--ink:#eef4f1;--line:#35463e;--go:#5fd1a8;--gotext:#06251a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101714;--card:#1b2621;--ink:#eef4f1;--line:#35463e;--go:#5fd1a8;--gotext:#06251a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{margin:0 0 12px;font-size:24px;border-left:10px solid var(--tag);padding-left:10px}
+input,button,.scan{font:inherit;width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin-bottom:8px}
+button,.scan{cursor:pointer;font-weight:600}
+.scan,.primary{display:block;text-align:center;background:var(--go);border-color:var(--go);color:var(--gotext)}
+form{background:var(--card);padding:12px;border:2px solid var(--go);border-radius:8px;margin-bottom:12px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+li img,.ph{width:56px;height:56px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+code{background:var(--tag);color:#14201c;padding:1px 6px;border-radius:3px}
+li button{width:auto;margin:0;padding:6px 10px}
+.two{display:flex;gap:8px}
+[hidden]{display:none!important}
+#reader{position:absolute;left:-9999px;width:300px}
+#reader.on{position:static;width:100%;margin-bottom:8px}
+</style>
+<main>
+<h1>Barcode Shelf</h1>
+<button id="live" class="primary">Start live scan</button>
+<button id="stop" hidden>Stop camera</button>
+<label class="scan">Scan barcode with camera<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="scan">Read barcode from a file<input id="file" type="file" accept="image/*" hidden></label>
+<button id="manual">Type a barcode number</button>
+<div id="reader"></div>
+<p id="msg" role="status"></p>
+<form id="form" hidden>
+<input id="code" placeholder="Barcode number" inputmode="numeric" required>
+<input id="desc" placeholder="Description" required>
+<p>Product photo (optional)</p>
+<div class="two"><label class="scan">Take a photo<input id="shot" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="scan">Choose file<input id="photo" type="file" accept="image/*" hidden></label></div>
+<img id="preview" alt="Product photo preview" width="96" hidden>
+<button class="primary">Save product</button>
+<button type="button" id="cancel">Cancel</button>
+</form>
+<input id="q" type="search" placeholder="Search description or barcode">
+<ul id="list"></ul>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let items=[],thumb='';
+try{items=JSON.parse(localStorage.getItem('shelf'))||[]}catch(e){}
+const say=t=>$('msg').textContent=t;
+function store(){try{localStorage.setItem('shelf',JSON.stringify(items));return true}catch(e){return false}}
+function render(){
+ const q=$('q').value.trim().toLowerCase(),ul=$('list');ul.textContent='';
+ const found=items.filter(i=>(i.desc+' '+i.code).toLowerCase().includes(q));
+ for(const i of found){
+  const li=document.createElement('li'),pic=document.createElement(i.img?'img':'span'),d=document.createElement('div'),c=document.createElement('code');
+  if(i.img){pic.src=i.img;pic.alt=''}else pic.className='ph';
+  c.textContent=i.code;d.append(i.desc,document.createElement('br'),c);
+  const e=document.createElement('button');e.textContent='Edit';e.onclick=()=>{open(i.code);scrollTo(0,0)};
+  const x=document.createElement('button');x.textContent='Delete';
+  x.onclick=()=>{if(x.textContent==='Delete'){x.textContent='Sure?';return}items=items.filter(a=>a!==i);store();render()};
+  li.append(pic,d,e,x);ul.append(li);
+ }
+ if(!found.length)ul.textContent=items.length?'No matching product.':'No products yet. Scan your first one.';
+}
+function showThumb(){$('preview').hidden=!thumb;if(thumb)$('preview').src=thumb}
+function open(code){
+ const old=items.find(i=>i.code===code);
+ $('form').reset();$('form').hidden=false;
+ $('code').value=code;$('desc').value=old?old.desc:'';thumb=old?old.img:'';showThumb();
+ say(old?'Already saved. You can update it.':'');
+}
+let scanner=null;
+async function stopScan(){
+ const s=scanner;scanner=null;
+ if(s){try{await s.stop();s.clear()}catch(e){}}
+ $('reader').className='';$('stop').hidden=true;$('live').hidden=false;
+}
+$('stop').onclick=()=>{stopScan();say('')};
+$('live').onclick=async()=>{
+ $('reader').className='on';$('live').hidden=true;$('stop').hidden=false;say('Point the camera at the barcode.');
+ try{
+  scanner=new Html5Qrcode('reader');
+  await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.85),height:Math.floor(h*.45)})},
+   async code=>{if(!scanner)return;await stopScan();open(code)});
+ }catch(e){scanner=null;stopScan();say('Camera did not start. Allow camera permission in Chrome, then try again.')}
+};
+$('manual').onclick=()=>open('');
+$('cancel').onclick=()=>{$('form').hidden=true;say('')};
+$('q').oninput=render;
+$('cam').onchange=$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;await stopScan();say('Reading barcode…');
+ try{
+  let code;
+  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector().detect(await createImageBitmap(f));code=r[0]&&r[0].rawValue}catch(e){}}
+  if(!code)code=await new Html5Qrcode('reader').scanFile(f,false);
+  open(code);
+ }catch(err){say('Could not read it. Take a closer, well-lit photo, or type the number.')}
+ e.target.value='';
+};
+$('photo').onchange=$('shot').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  const b=await createImageBitmap(f),s=Math.min(1,200/Math.max(b.width,b.height)),c=document.createElement('canvas');
+  c.width=b.width*s;c.height=b.height*s;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+  thumb=c.toDataURL('image/jpeg',.7);showThumb();
+ }catch(err){say('Could not use that photo. Try another.')}
+};
+$('form').onsubmit=e=>{
+ e.preventDefault();
+ const code=$('code').value.trim(),desc=$('desc').value.trim();if(!code||!desc)return;
+ const before=items;
+ items=[{code,desc,img:thumb},...items.filter(i=>i.code!==code)];
+ if(!store()){items=before;say('Could not save. Phone storage for this page may be full or blocked.');return}
+ $('form').hidden=true;say('Product saved.');render();
+};
+render();
+</script>
