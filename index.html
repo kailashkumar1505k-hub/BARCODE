@@ -48,6 +48,9 @@ li button{width:auto;margin:0;padding:6px 10px}
 </form>
 <input id="q" type="search" placeholder="Search description or barcode">
 <ul id="list"></ul>
+<button id="backup">Backup products</button>
+<label class="scan">Restore from backup<input id="restore" type="file" accept=".json,application/json" hidden></label>
+<p id="bmsg" role="status"></p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
@@ -121,5 +124,27 @@ $('form').onsubmit=e=>{
  if(!store()){items=before;say('Could not save. Phone storage for this page may be full or blocked.');return}
  $('form').hidden=true;say('Product saved.');render();
 };
+$('backup').onclick=()=>{
+ if(!items.length){$('bmsg').textContent='No products to back up yet.';return}
+ const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));
+ a.href=u;a.download='barcode-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(u),10000);
+ $('bmsg').textContent='Backup of '+items.length+' products sent to Downloads.';
+};
+$('restore').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const before=items;
+ try{
+  const data=JSON.parse(await f.text());
+  const good=data.filter(i=>i&&typeof i.code==='string'&&typeof i.desc==='string').map(i=>({code:i.code,desc:i.desc,img:typeof i.img==='string'&&i.img.startsWith('data:image/')?i.img:''}));
+  if(!good.length)throw 0;
+  const codes=new Set(good.map(i=>i.code));
+  items=[...good,...items.filter(i=>!codes.has(i.code))];
+  if(!store())throw 0;
+  render();$('bmsg').textContent='Restored '+good.length+' products.';
+ }catch(err){items=before;$('bmsg').textContent='Could not restore. Choose a barcode backup file.'}
+ e.target.value='';
+};
 render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
