@@ -13,14 +13,14 @@ function el(tag,text,parent){const e=document.createElement(tag);if(text!=null)e
 function parse(text){
  return DEPTS.map(([name,re])=>{
   const line=text.split('\n').find(l=>re.test(l));
-  if(!line)return{v:['','','',''],warn:true};
+  if(!line)return{v:['','','',''],p:[],warn:true};
   const rest=line.slice(line.search(re)).replace(/(\d),\s+(\d{3})/g,'$1,$2');
   const percents=(rest.match(/\d+\s*%/g)||[]).map(p=>parseInt(p));
   const nums=(rest.replace(/-?\d+\s*%/g,' ').match(/-?\d[\d,]*/g)||[]).map(num);
   const v=[0,1,2,3].map(i=>nums[i]??'');
   // cross-check with the printed "Achieved" percentage
   const off=(a,t,p)=>p===undefined||!(t>0)||Math.abs(a/t*100-p)>1.5;
-  return{v,warn:nums.length<4||off(v[1],v[0],percents[0])||off(v[3],v[2],percents[1])};
+  return{v,p:percents.slice(0,2),warn:nums.length<4||off(v[1],v[0],percents[0])||off(v[3],v[2],percents[1])};
  });
 }
 // enlarge, make black and white, and erase table lines so digits read better
@@ -55,14 +55,23 @@ function review(rows){
  const box=$('rows');box.textContent='';
  rows.forEach((r,i)=>{
   el('strong',(r.warn?'⚠ ':'')+DEPTS[i][0],box);const grid=el('div',null,box);grid.className='grid';
-  FIELDS.forEach((f,j)=>{const lab=el('label',f,grid),inp=el('input',null,lab);inp.inputMode='decimal';inp.required=true;inp.value=r.v[j];inp.dataset.i=i;inp.dataset.j=j});
+  FIELDS.forEach((f,j)=>{const lab=el('label',f,grid),inp=el('input',null,lab);inp.inputMode='decimal';inp.required=true;inp.value=r.v[j];const p=r.p&&r.p[j>>1];if(p!==undefined)inp.dataset.p=p;inp.oninput=()=>{check();$('review').dataset.ok='';};inp.dataset.i=i;inp.dataset.j=j});
  });
- $('review').hidden=false;
+ $('review').hidden=false;$('review').dataset.ok='';check();
+}
+// mark a target/actual pair that does not match the printed percentage
+function check(){
+ const all=[...$('rows').querySelectorAll('input')];let bad=0;
+ for(let k=0;k<all.length;k+=2){const t=all[k],a=all[k+1],p=t.dataset.p;
+  const off=p!==undefined&&t.value&&a.value&&!(num(t.value)>0&&Math.abs(num(a.value)/num(t.value)*100-p)<=1.5);
+  t.classList.toggle('bad',off);a.classList.toggle('bad',off);if(off)bad++}
+ return bad;
 }
 function table(rows,head){
  const t=el('table'),tr=el('tr',null,t);head.forEach(h=>el('th',h,tr));
- rows.forEach(r=>{const x=el('tr',null,t);r.forEach(c=>el('td',c,x))});return t;
+ rows.forEach(r=>{const x=el('tr',null,t);if(/^(Overall|Expected)/.test(r[0]))x.className='total';r.forEach(c=>{el('td',c,x).className=grade(c)})});return t;
 }
+const grade=c=>{const n=/^\d+%$/.test(c)?parseInt(c):null;return n===null?'':n>=100?'good':n>=90?'mid':'low'};
 function show(){
  const dates=Object.keys(days).sort().reverse(),out=$('report'),sel=$('pick'),chosen=days[sel.value]?sel.value:dates[0];
  sel.textContent='';dates.forEach(d=>{el('option',d,sel).value=d});sel.hidden=$('del').hidden=!dates.length;out.textContent='';
@@ -70,13 +79,15 @@ function show(){
  sel.value=chosen;
  const r=days[chosen],month=chosen.slice(0,7),[y,m]=month.split('-').map(Number),n=new Date(y,m,0).getDate();
  const sum=j=>r.reduce((a,x)=>a+x[j],0),all=[...r,[0,1,2,3].map(sum)],names=[...DEPTS.map(d=>d[0]),'Overall'];
- el('h2','Daily sales',out);out.append(table(all.map((x,i)=>[names[i],fmt(x[0]),fmt(x[1]),pct(x[1],x[0])]),['Dept','Target','Actual','Done']));
- el('h2','Daily GP',out);out.append(table(all.map((x,i)=>[names[i],fmt(x[2]),fmt(x[3]),pct(x[3],x[2])]),['Dept','Target','Actual','Done']));
+ const cards=el('div',null,out);cards.className='cards';
+ for(const [label,v]of [['Sales achieved',pct(all[4][1],all[4][0])],['GP achieved',pct(all[4][3],all[4][2])]]){const card=el('div',label,cards);el('b',v,card).className=grade(v)}
+ el('h2','Daily sales',out);out.append(table(all.map((x,i)=>[names[i],fmt(x[0]),fmt(x[1]),pct(x[1],x[0])]),['Dept','Target','Actual','Achieved']));
+ el('h2','Daily GP',out);out.append(table(all.map((x,i)=>[names[i],fmt(x[2]),fmt(x[3]),pct(x[3],x[2])]),['Dept','Target','Actual','Achieved']));
  const total=all[4],auto=total[0]*n,target=months[month]||auto,pace=total[1]*n;
  el('h2','Month '+month+' ('+n+' days)',out);
- out.append(table([['Target',fmt(target)],['At this average',fmt(pace)],['Expected achieved',pct(pace,target)]],['Overall','Sales']));
+ out.append(table([['Target',fmt(target)],['Month forecast',fmt(pace)],['Expected achieved',pct(pace,target)]],['Overall','Sales']));
  el('p',months[month]?'Using your monthly target.':'Target = daily target × '+n+'.',out);
- out.append(table(all.slice(0,4).map((x,i)=>[names[i],fmt(x[0]*n),fmt(x[1]*n)]),['Dept','Month target','At this average']));
+ out.append(table(all.slice(0,4).map((x,i)=>[names[i],fmt(x[0]*n),fmt(x[1]*n)]),['Dept','Month target','Month forecast']));
  $('mt').value=months[month]||'';
 }
 $('simg').onchange=$('sshot').onchange=readPhoto;
@@ -85,6 +96,7 @@ $('review').onsubmit=e=>{
  e.preventDefault();
  const rows=DEPTS.map(()=>[0,0,0,0]);
  for(const inp of $('rows').querySelectorAll('input')){const v=num(inp.value.trim());if(inp.value.trim()===''||!isFinite(v)){ssay('Fill every box with a number.');inp.focus();return}rows[inp.dataset.i][inp.dataset.j]=v}
+ const bad=check();if(bad&&!$('review').dataset.ok){$('review').dataset.ok='1';ssay(bad+' pair(s) in red do not match your sheet’s percentage. Correct them, or tap Save again to keep them.');$('rows').querySelector('.bad').scrollIntoView({block:'center'});return}
  const date=$('sdate').value,old=days[date];days[date]=rows;
  if(!keep()){if(old)days[date]=old;else delete days[date];return}
  $('review').hidden=true;ssay('Saved for '+date+'.');show();$('pick').value=date;show();

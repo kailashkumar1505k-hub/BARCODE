@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="manifest.json">
-<title>Barcode Shelf</title>
+<title>Shop Mate</title>
 <meta name="claude:search" content="A barcode saver for phones. Scan a product barcode from a camera photo, add a picture and description, and search saved items. Simple shelf-label style list.">
 <style>
 :root{--bg:#f3f5f4;--card:#fff;--ink:#14201c;--line:#c9d2ce;--tag:#ffd83d;--go:#0d6b4f;--gotext:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -41,13 +41,20 @@ select{font:inherit;width:100%;padding:12px;border-radius:8px;border:1px solid v
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:right}
 th:first-child,td:first-child{text-align:left}
-tr:last-child td{font-weight:700}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;margin:6px 0 10px;font-size:13px}
 nav button{padding:10px 4px;font-size:14px}
+summary{padding:12px 0;font-weight:600}
+.cards{display:flex;gap:8px;margin:8px 0}
+.cards div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
+.cards b{display:block;font-size:32px}
+.good{color:#178a4c}.mid{color:#b26a00}.low{color:#d32f2f}
+@media(prefers-color-scheme:dark){.good{color:#5fd18a}.mid{color:#ffc04d}.low{color:#ff7b72}}
+input.bad{border:3px solid #d32f2f}
+tr.total td{font-weight:700}
 </style>
 <main>
 <section id="products">
-<h1>Barcode Shelf</h1>
+<h1>Shop Mate</h1>
 <button id="live" class="primary">Start live scan</button>
 <button id="stop" hidden>Stop camera</button>
 <label class="scan">Scan barcode with camera<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
@@ -67,7 +74,7 @@ nav button{padding:10px 4px;font-size:14px}
 </form>
 <input id="q" type="search" placeholder="Search description or barcode">
 <ul id="list"></ul>
-<button id="backup">Backup products</button>
+<button id="backup">Backup products and sales</button>
 <label class="scan">Restore from backup<input id="restore" type="file" accept=".json,application/json" hidden></label>
 <p id="bmsg" role="status"></p>
 </section>
@@ -87,12 +94,14 @@ nav button{padding:10px 4px;font-size:14px}
 <form id="review" hidden><div id="rows"></div><button class="primary">Save this day</button></form>
 <select id="pick" aria-label="Saved date" hidden></select>
 <div id="report"></div>
+<details><summary>Settings</summary>
 <label>Official monthly sales target (optional)<input id="mt" inputmode="decimal"></label>
 <button id="setmt">Save monthly target</button>
 <button id="del" hidden>Delete this day</button>
+</details>
 </section>
 </main>
-<nav><button id="tabP" aria-current="page">Products</button><button id="tabV">Vendor Catalogue</button><button id="tabS">Sales</button></nav>
+<nav><button id="tabP" aria-current="page">Products</button><button id="tabV">Catalogue</button><button id="tabS">Sales</button></nav>
 <div id="viewer" hidden>
 <div id="bar"><button id="close">Close</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="save">Save copy</button></div>
 <div id="pages"></div>
@@ -170,23 +179,28 @@ $('form').onsubmit=e=>{
  $('form').hidden=true;say('Product saved.');render();
 };
 $('backup').onclick=()=>{
- if(!items.length){$('bmsg').textContent='No products to back up yet.';return}
- const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));
+ const n=Object.keys(days).length;
+ if(!items.length&&!n){$('bmsg').textContent='Nothing to back up yet.';return}
+ const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({products:items,sales:days,months})],{type:'application/json'}));
  a.href=u;a.download='barcode-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
  setTimeout(()=>URL.revokeObjectURL(u),10000);
- $('bmsg').textContent='Backup of '+items.length+' products sent to Downloads.';
+ $('bmsg').textContent='Backup of '+items.length+' products and '+n+' sales days sent to Downloads.';
 };
 $('restore').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
  const before=items;
  try{
-  const data=JSON.parse(await f.text());
-  const good=data.filter(i=>i&&typeof i.code==='string'&&typeof i.desc==='string').map(i=>({code:i.code,desc:i.desc,img:typeof i.img==='string'&&i.img.startsWith('data:image/')?i.img:''}));
-  if(!good.length)throw 0;
+  const data=JSON.parse(await f.text()),list=Array.isArray(data)?data:data.products;
+  const good=list.filter(i=>i&&typeof i.code==='string'&&typeof i.desc==='string').map(i=>({code:i.code,desc:i.desc,img:typeof i.img==='string'&&i.img.startsWith('data:image/')?i.img:''}));
+  const sales=Object.entries(data.sales||{}).filter(([d,r])=>/^\d{4}-\d\d-\d\d$/.test(d)&&Array.isArray(r)&&r.length===4&&r.every(x=>Array.isArray(x)&&x.length===4&&x.every(Number.isFinite)));
+  if(!good.length&&!sales.length)throw 0;
   const codes=new Set(good.map(i=>i.code));
   items=[...good,...items.filter(i=>!codes.has(i.code))];
   if(!store())throw 0;
-  render();$('bmsg').textContent='Restored '+good.length+' products.';
+  Object.assign(days,Object.fromEntries(sales));
+  for(const [m,v]of Object.entries(data.months||{}))if(/^\d{4}-\d\d$/.test(m)&&v>0)months[m]=v;
+  if(!keep())throw 0;
+  render();$('bmsg').textContent='Restored '+good.length+' products and '+sales.length+' sales days.';
  }catch(err){items=before;$('bmsg').textContent='Could not restore. Choose a barcode backup file.'}
  e.target.value='';
 };
