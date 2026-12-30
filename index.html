@@ -36,6 +36,14 @@ nav button[aria-current=page]{background:var(--go);border-color:var(--go);color:
 #pages{flex:1;overflow:auto;padding:0 8px 16px}
 #pages div{margin:0 auto 8px;background:#fff}
 #pages canvas{display:block;width:100%}
+h2{font-size:18px;margin:16px 0 6px}
+select{font:inherit;width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin-bottom:8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;margin:6px 0 10px;font-size:13px}
+nav button{padding:10px 4px;font-size:14px}
 </style>
 <main>
 <section id="products">
@@ -69,8 +77,22 @@ nav button[aria-current=page]{background:var(--go);border-color:var(--go);color:
 <p id="vmsg" role="status"></p>
 <ul id="pdfs"></ul>
 </section>
+<section id="sales" hidden>
+<h1>Sales Analysis</h1>
+<label>Report date<input id="sdate" type="date" required></label>
+<div class="two"><label class="scan">Take a photo<input id="sshot" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="scan">Choose image<input id="simg" type="file" accept="image/*" hidden></label></div>
+<button id="type">Type numbers instead</button>
+<p id="smsg" role="status"></p>
+<form id="review" hidden><div id="rows"></div><button class="primary">Save this day</button></form>
+<select id="pick" aria-label="Saved date" hidden></select>
+<div id="report"></div>
+<label>Official monthly sales target (optional)<input id="mt" inputmode="decimal"></label>
+<button id="setmt">Save monthly target</button>
+<button id="del" hidden>Delete this day</button>
+</section>
 </main>
-<nav><button id="tabP" aria-current="page">Products</button><button id="tabV">Vendor Catalogue</button></nav>
+<nav><button id="tabP" aria-current="page">Products</button><button id="tabV">Vendor Catalogue</button><button id="tabS">Sales</button></nav>
 <div id="viewer" hidden>
 <div id="bar"><button id="close">Close</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="save">Save copy</button></div>
 <div id="pages"></div>
@@ -204,12 +226,14 @@ $('pdf').onchange=async e=>{
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
  vsay(n?'Saved '+n+' PDF'+(n>1?'s.':'.'):'Choose a PDF file.');e.target.value='';listPdfs();
 };
-function tab(v){
- stopScan();$('products').hidden=v;$('vendors').hidden=!v;
- $(v?'tabV':'tabP').setAttribute('aria-current','page');$(v?'tabP':'tabV').removeAttribute('aria-current');
- scrollTo(0,0);if(v)listPdfs();
+function tab(t){
+ stopScan();
+ for(const [id,btn]of [['products','tabP'],['vendors','tabV'],['sales','tabS']]){
+  $(id).hidden=id!==t;if(id===t)$(btn).setAttribute('aria-current','page');else $(btn).removeAttribute('aria-current');
+ }
+ scrollTo(0,0);if(t==='vendors')listPdfs();if(t==='sales')show();
 }
-$('tabP').onclick=()=>tab(false);$('tabV').onclick=()=>tab(true);
+$('tabP').onclick=()=>tab('products');$('tabV').onclick=()=>tab('vendors');$('tabS').onclick=()=>tab('sales');
 let doc=null,current=null,zoom=1,watcher=null,session=0;
 function layout(first){
  const box=$('pages');if(watcher)watcher.disconnect();box.textContent='';
@@ -244,3 +268,5 @@ async function zoomBy(k){if(!doc)return;zoom=Math.max(1,Math.min(3,zoom*k));layo
 $('in').onclick=()=>zoomBy(1.4);$('out').onclick=()=>zoomBy(1/1.4);
 $('save').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(current.blob);a.href=u;a.download=current.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)};
 </script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="sales.js"></script>
