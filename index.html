@@ -26,8 +26,19 @@ li button{width:auto;margin:0;padding:6px 10px}
 [hidden]{display:none!important}
 #reader{position:absolute;left:-9999px;width:300px}
 #reader.on{position:static;left:0!important;width:100%;margin-bottom:8px}
+main{padding-bottom:84px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:var(--card);border-top:1px solid var(--line)}
+nav button{margin:0}
+nav button[aria-current=page]{background:var(--go);border-color:var(--go);color:var(--gotext)}
+#viewer{position:fixed;inset:0;z-index:3;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+#bar{display:flex;gap:6px;padding:8px}
+#bar button{margin:0;padding:8px}
+#pages{flex:1;overflow:auto;padding:0 8px 16px}
+#pages div{margin:0 auto 8px;background:#fff}
+#pages canvas{display:block;width:100%}
 </style>
 <main>
+<section id="products">
 <h1>Barcode Shelf</h1>
 <button id="live" class="primary">Start live scan</button>
 <button id="stop" hidden>Stop camera</button>
@@ -51,7 +62,19 @@ li button{width:auto;margin:0;padding:6px 10px}
 <button id="backup">Backup products</button>
 <label class="scan">Restore from backup<input id="restore" type="file" accept=".json,application/json" hidden></label>
 <p id="bmsg" role="status"></p>
+</section>
+<section id="vendors" hidden>
+<h1>Vendor Catalogue</h1>
+<label class="scan">Add PDF<input id="pdf" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+<p id="vmsg" role="status"></p>
+<ul id="pdfs"></ul>
+</section>
 </main>
+<nav><button id="tabP" aria-current="page">Products</button><button id="tabV">Vendor Catalogue</button></nav>
+<div id="viewer" hidden>
+<div id="bar"><button id="close">Close</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="save">Save copy</button></div>
+<div id="pages"></div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -147,4 +170,77 @@ $('restore').onchange=async e=>{
 };
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+// Vendor Catalogue: PDFs are kept in this browser's IndexedDB, apart from the products
+const vsay=t=>$('vmsg').textContent=t;
+let dbp;
+function db(){return dbp||(dbp=new Promise((ok,no)=>{const r=indexedDB.open('vendor-catalogue',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('pdfs',{keyPath:'id',autoIncrement:true});
+ r.onsuccess=()=>ok(r.result);r.onerror=()=>{dbp=null;no(r.error)}}))}
+async function run(mode,fn){const d=await db();return new Promise((ok,no)=>{const t=d.transaction('pdfs',mode),r=fn(t.objectStore('pdfs'));
+ t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+async function listPdfs(){
+ try{
+  const all=await run('readonly',o=>o.getAll()),ul=$('pdfs');ul.textContent='';
+  for(const p of all.reverse()){
+   const li=document.createElement('li'),d=document.createElement('div'),v=document.createElement('button'),x=document.createElement('button');
+   d.textContent=p.name+' ('+(p.blob.size/1048576).toFixed(1)+' MB)';
+   v.textContent='View';v.onclick=()=>view(p);
+   x.textContent='Delete';x.onclick=async()=>{if(x.textContent==='Delete'){x.textContent='Sure?';return}
+    try{await run('readwrite',o=>o.delete(p.id));listPdfs()}catch(e){vsay('Could not delete. Try again.')}};
+   li.append(d,v,x);ul.append(li);
+  }
+  if(!all.length)ul.textContent='No PDFs yet. Tap Add PDF.';
+ }catch(e){vsay('Could not open PDF storage on this phone.')}
+}
+$('pdf').onchange=async e=>{
+ let n=0;
+ for(const f of e.target.files){
+  if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf')continue;
+  try{await run('readwrite',o=>o.add({name:f.name,blob:f}));n++}catch(err){vsay('Could not save '+f.name+'. Storage may be full.');e.target.value='';return listPdfs()}
+ }
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+ vsay(n?'Saved '+n+' PDF'+(n>1?'s.':'.'):'Choose a PDF file.');e.target.value='';listPdfs();
+};
+function tab(v){
+ stopScan();$('products').hidden=v;$('vendors').hidden=!v;
+ $(v?'tabV':'tabP').setAttribute('aria-current','page');$(v?'tabP':'tabV').removeAttribute('aria-current');
+ scrollTo(0,0);if(v)listPdfs();
+}
+$('tabP').onclick=()=>tab(false);$('tabV').onclick=()=>tab(true);
+let doc=null,current=null,zoom=1,watcher=null,session=0;
+function layout(first){
+ const box=$('pages');if(watcher)watcher.disconnect();box.textContent='';
+ const d=doc,width=(box.clientWidth-16)*zoom,ratio=first.height/first.width;
+ watcher=new IntersectionObserver(list=>{for(const en of list){
+  const h=en.target;
+  if(!en.isIntersecting){h.textContent='';h.busy=false;continue}
+  if(h.busy)continue;h.busy=true;
+  d.getPage(h.n).then(pg=>{
+   if(!h.busy||!h.isConnected)return;
+   const base=pg.getViewport({scale:1}),vp=pg.getViewport({scale:width/base.width*Math.min(devicePixelRatio,2)}),c=document.createElement('canvas');
+   c.width=vp.width;c.height=vp.height;h.style.minHeight=width*base.height/base.width+'px';h.textContent='';h.append(c);
+   pg.render({canvasContext:c.getContext('2d'),viewport:vp});
+  }).catch(()=>{h.textContent='Could not show this page.'});
+ }},{root:box,rootMargin:'200px'});
+ for(let n=1;n<=d.numPages;n++){const h=document.createElement('div');h.n=n;h.style.width=width+'px';h.style.minHeight=width*ratio+'px';box.append(h);watcher.observe(h)}
+}
+async function view(p){
+ const mine=++session;current=p;zoom=1;$('viewer').hidden=false;$('pages').textContent='Opening…';history.pushState({pdf:1},'');
+ try{
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const d=await pdfjsLib.getDocument({data:await p.blob.arrayBuffer(),isEvalSupported:false}).promise;
+  const first=(await d.getPage(1)).getViewport({scale:1});
+  if(mine!==session){d.destroy();return}
+  doc=d;layout(first);
+ }catch(e){if(mine===session)$('pages').textContent='Could not open this PDF. It may be locked or damaged. Try Save copy.'}
+}
+function shut(){session++;$('viewer').hidden=true;if(watcher)watcher.disconnect();$('pages').textContent='';if(doc){doc.destroy();doc=null}}
+$('close').onclick=()=>history.back();
+onpopstate=shut;
+async function zoomBy(k){if(!doc)return;zoom=Math.max(1,Math.min(3,zoom*k));layout((await doc.getPage(1)).getViewport({scale:1}))}
+$('in').onclick=()=>zoomBy(1.4);$('out').onclick=()=>zoomBy(1/1.4);
+$('save').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(current.blob);a.href=u;a.download=current.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)};
 </script>
