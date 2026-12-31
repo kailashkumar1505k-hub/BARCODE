@@ -7,7 +7,9 @@ const money=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFraction
 function parseDaily(text){
  return DEPTS.map(([,re])=>{
   const line=text.split('\n').find(l=>re.test(l))||'';
-  const n=(line.replace(/(\d)\s*([.,])\s*(\d)/g,'$1$2$3').match(/\d[\d,]*\.\d\d/g)||[]).map(num);
+  // the reader can see the thousands comma as a dot or a space: the last two digits are always the decimals
+  const text2=line.replace(/(\d)\s*([.,])\s*(\d)/g,'$1$2$3').replace(/(^|[^\d.,])(\d{1,2}) (\d{3}[.,]\d\d)(?!\d)/g,'$1$2$3');
+  const n=(text2.match(/\d[\d.,]*[.,]\d\d(?!\d)/g)||[]).map(t=>Number(t.replace(/\D/g,''))/100);
   return n.length>=2?n.slice(-2):['',''];
  });
 }
