@@ -86,6 +86,17 @@ tr.total td{font-weight:700}
 </section>
 <section id="sales" hidden>
 <h1>Sales Analysis</h1>
+<h2>Daily sale report</h2>
+<label>Sale date<input id="ddate" type="date" required></label>
+<div class="two"><label class="scan">Take a photo<input id="dshot" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="scan">Choose image<input id="dimg" type="file" accept="image/*" hidden></label></div>
+<button id="dtype">Type numbers instead</button>
+<p id="dmsg" role="status"></p>
+<form id="dform" hidden><div id="drows"></div><button class="primary">Save daily sale</button></form>
+<select id="dpick" aria-label="Saved daily report" hidden></select>
+<div id="dreport"></div>
+<button id="ddel" hidden>Delete this report</button>
+<h2>Target sheet</h2>
 <label>Report date<input id="sdate" type="date" required></label>
 <div class="two"><label class="scan">Take a photo<input id="sshot" type="file" accept="image/*" capture="environment" hidden></label>
 <label class="scan">Choose image<input id="simg" type="file" accept="image/*" hidden></label></div>
@@ -180,8 +191,8 @@ $('form').onsubmit=e=>{
 };
 $('backup').onclick=()=>{
  const n=Object.keys(days).length;
- if(!items.length&&!n){$('bmsg').textContent='Nothing to back up yet.';return}
- const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({products:items,sales:days,months})],{type:'application/json'}));
+ if(!items.length&&!n&&!Object.keys(daily).length){$('bmsg').textContent='Nothing to back up yet.';return}
+ const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({products:items,sales:days,months,daily})],{type:'application/json'}));
  a.href=u;a.download='barcode-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
  setTimeout(()=>URL.revokeObjectURL(u),10000);
  $('bmsg').textContent='Backup of '+items.length+' products and '+n+' sales days sent to Downloads.';
@@ -193,14 +204,16 @@ $('restore').onchange=async e=>{
   const data=JSON.parse(await f.text()),list=Array.isArray(data)?data:data.products;
   const good=list.filter(i=>i&&typeof i.code==='string'&&typeof i.desc==='string').map(i=>({code:i.code,desc:i.desc,img:typeof i.img==='string'&&i.img.startsWith('data:image/')?i.img:''}));
   const sales=Object.entries(data.sales||{}).filter(([d,r])=>/^\d{4}-\d\d-\d\d$/.test(d)&&Array.isArray(r)&&r.length===4&&r.every(x=>Array.isArray(x)&&x.length===4&&x.every(Number.isFinite)));
-  if(!good.length&&!sales.length)throw 0;
+  const dd=Object.entries(data.daily||{}).filter(([d,r])=>/^\d{4}-\d\d-\d\d$/.test(d)&&Array.isArray(r)&&r.length===4&&r.every(x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)));
+  if(!good.length&&!sales.length&&!dd.length)throw 0;
   const codes=new Set(good.map(i=>i.code));
   items=[...good,...items.filter(i=>!codes.has(i.code))];
   if(!store())throw 0;
   Object.assign(days,Object.fromEntries(sales));
   for(const [m,v]of Object.entries(data.months||{}))if(/^\d{4}-\d\d$/.test(m)&&v>0)months[m]=v;
-  if(!keep())throw 0;
-  render();$('bmsg').textContent='Restored '+good.length+' products and '+sales.length+' sales days.';
+  Object.assign(daily,Object.fromEntries(dd));
+  if(!keep()||!keepDaily())throw 0;
+  render();$('bmsg').textContent='Restored '+good.length+' products and '+sales.length+' target sheets and '+dd.length+' daily reports.';
  }catch(err){items=before;$('bmsg').textContent='Could not restore. Choose a barcode backup file.'}
  e.target.value='';
 };
@@ -284,3 +297,4 @@ $('save').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL
 </script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="sales.js"></script>
+<script src="daily.js"></script>
